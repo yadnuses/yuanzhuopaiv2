@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+.DS_Store
+
+# SQLite 数据库（由代码运行时生成，无需入库）
+*.db

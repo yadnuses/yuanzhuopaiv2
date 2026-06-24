@@ -1,0 +1,14 @@
+{
+  "session_id": "binary_20260516_024343",
+  "topic": "人类是否会被AI取代？",
+  "mode": "binary",
+  "vote_tally": {
+    "是": 143,
+    "否": 336
+  },
+  "elected_name": "高德纳",
+  "elected_stance": "否",
+  "total_agents": 479,
+  "started_at": "2026-05-16T02:44:19+08:00",
+  "completed_at": "2026-05-16T03:07:15+08:00"
+}

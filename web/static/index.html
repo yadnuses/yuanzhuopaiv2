@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>圆桌派 — 实时可视化</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0a0a0f; color: #e0e0e0; }
+.header { background: linear-gradient(135deg, #1a1a2e, #16213e); padding: 24px 32px; border-bottom: 1px solid #2a2a4a; }
+.header h1 { font-size: 24px; font-weight: 600; }
+.header .subtitle { color: #888; font-size: 14px; margin-top: 4px; }
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 1fr 360px; gap: 24px; }
+.main { display: flex; flex-direction: column; gap: 20px; }
+.sidebar { display: flex; flex-direction: column; gap: 20px; }
+.card { background: #12121e; border: 1px solid #2a2a4a; border-radius: 12px; padding: 20px; }
+.card h2 { font-size: 16px; color: #aaa; margin-bottom: 12px; font-weight: 500; }
+.progress-bar { height: 8px; background: #1a1a2e; border-radius: 4px; overflow: hidden; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, #4facfe, #00f2fe); border-radius: 4px; transition: width 0.5s; }
+.status-text { font-size: 14px; color: #888; margin-top: 8px; }
+.feed { max-height: 500px; overflow-y: auto; font-size: 13px; line-height: 1.6; }
+.feed::-webkit-scrollbar { width: 4px; }
+.feed::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+.feed-item { padding: 8px 0; border-bottom: 1px solid #1a1a2e; }
+.feed-item .name { color: #4facfe; font-weight: 600; }
+.feed-item .vote { color: #ffd700; }
+.feed-item .round { color: #888; font-size: 12px; }
+.chart-container { position: relative; height: 200px; }
+.vote-bars { display: flex; flex-direction: column; gap: 8px; }
+.vote-bar { display: flex; align-items: center; gap: 12px; }
+.vote-bar .label { width: 80px; text-align: right; font-size: 14px; }
+.vote-bar .bar { flex: 1; height: 28px; background: #1a1a2e; border-radius: 4px; overflow: hidden; position: relative; }
+.vote-bar .bar-fill { height: 100%; border-radius: 4px; transition: width 0.8s ease; display: flex; align-items: center; padding-left: 8px; font-size: 13px; font-weight: 600; }
+.vote-bar .bar-fill.first { background: linear-gradient(90deg, #ffd700, #ffaa00); color: #000; }
+.vote-bar .bar-fill.second { background: linear-gradient(90deg, #4facfe, #00f2fe); color: #000; }
+.vote-bar .bar-fill.third { background: linear-gradient(90deg, #a855f7, #6366f1); }
+.results-list { list-style: none; }
+.results-list li { padding: 6px 0; font-size: 14px; display: flex; justify-content: space-between; }
+.results-list .count { color: #4facfe; font-weight: 600; }
+.history-link { color: #4facfe; text-decoration: none; font-size: 13px; }
+.history-link:hover { text-decoration: underline; }
+.empty { color: #555; font-style: italic; font-size: 14px; }
+@media (max-width: 768px) { .container { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>圆桌派 — 实时可视化</h1>
+  <div class="subtitle" id="status-line">等待辩论开始...</div>
+</div>
+
+<div class="container">
+  <div class="main">
+    <div class="card">
+      <h2>辩论进度</h2>
+      <div class="progress-bar"><div class="progress-fill" id="progress" style="width:0%"></div></div>
+      <div class="status-text" id="progress-text">未开始</div>
+    </div>
+
+    <div class="card">
+      <h2>实时发言</h2>
+      <div class="feed" id="feed">
+        <div class="empty">等待辩论开始...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>投票趋势</h2>
+      <div class="chart-container">
+        <canvas id="voteChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="card">
+      <h2>当前投票</h2>
+      <div class="vote-bars" id="vote-bars">
+        <div class="empty">等待投票...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>历史辩论</h2>
+      <ul class="results-list" id="history-list">
+        <li class="empty">加载中...</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+var feedEl = document.getElementById('feed');
+var progressEl = document.getElementById('progress');
+var progressText = document.getElementById('progress-text');
+var statusLine = document.getElementById('status-line');
+var voteBars = document.getElementById('vote-bars');
+var historyList = document.getElementById('history-list');
+
+var voteChart = null;
+var chartData = { labels: [], datasets: [] };
+var colorMap = {};
+var colorPool = ['#ffd700','#4facfe','#a855f7','#10b981','#f43f5e','#f97316','#06b6d4','#8b5cf6'];
+var colorIdx = 0;
+var totalAgents = 0;
+var doneAgents = 0;
+
+function getColor(name) {
+  if (!colorMap[name]) { colorMap[name] = colorPool[colorIdx % colorPool.length]; colorIdx++; }
+  return colorMap[name];
+}
+
+function initChart() {
+  var ctx = document.getElementById('voteChart').getContext('2d');
+  voteChart = new Chart(ctx, {
+    type: 'line',
+    data: chartData,
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { y: { beginAtZero: true, ticks: { color: '#888' }, grid: { color: '#1a1a2e' } },
+                x: { ticks: { color: '#888' }, grid: { color: '#1a1a2e' } } },
+      plugins: { legend: { labels: { color: '#ccc' } } }
+    }
+  });
+}
+
+function updateVoteBars(votes) {
+  if (!votes || votes.length === 0) return;
+  var maxVotes = Math.max(...votes.map(function(v){return v[1]}));
+  var html = '';
+  votes.forEach(function(v, i) {
+    var cls = i === 0 ? 'first' : (i === 1 ? 'second' : 'third');
+    var pct = maxVotes > 0 ? (v[1] / maxVotes * 100) : 0;
+    html += '<div class="vote-bar"><div class="label">' + v[0] + '</div>' +
+            '<div class="bar"><div class="bar-fill ' + cls + '" style="width:' + pct + '%">' + v[1] + '票</div></div></div>';
+  });
+  voteBars.innerHTML = html;
+}
+
+function addChartPoint(label, votes) {
+  if (!voteChart) return;
+  chartData.labels.push(label);
+  votes.forEach(function(v) {
+    var name = v[0];
+    var found = false;
+    chartData.datasets.forEach(function(ds) {
+      if (ds.label === name) { ds.data.push(v[1]); found = true; }
+    });
+    if (!found) {
+      var zeros = new Array(chartData.labels.length - 1).fill(0);
+      chartData.datasets.push({ label: name, data: zeros.concat([v[1]]), borderColor: getColor(name), tension: 0.3, fill: false });
+    }
+  });
+  voteChart.update();
+}
+
+function addFeed(html) {
+  if (feedEl.querySelector('.empty')) feedEl.innerHTML = '';
+  var div = document.createElement('div');
+  div.className = 'feed-item';
+  div.innerHTML = html;
+  feedEl.appendChild(div);
+  feedEl.scrollTop = feedEl.scrollHeight;
+}
+
+// SSE
+var evtSource = new EventSource('/api/stream');
+evtSource.onmessage = function(e) {
+  var msg = JSON.parse(e.data);
+  var d = msg.data;
+
+  if (msg.type === 'stage_start') {
+    statusLine.textContent = d.name + ' — ' + (d.desc || '');
+    addFeed('<span class="round">▸ ' + d.name + '</span>');
+  }
+  else if (msg.type === 'group_start') {
+    var names = d.agents.map(function(a){return a.name}).join('、');
+    addFeed('<span class="round">第' + d.group_id + '组:</span> ' + names);
+  }
+  else if (msg.type === 'group_done') {
+    addFeed('<span class="vote">✓ 第' + d.group_id + '组 胜出: ' + d.winner[0] + '(' + d.winner[1] + '票)</span>');
+  }
+  else if (msg.type === 'result') {
+    updateVoteBars(d.votes);
+    addChartPoint('轮次', d.votes);
+    var summary = d.votes.map(function(v){return v[0]+':'+v[1]}).join(', ');
+    addFeed('<span class="vote">投票结果: ' + summary + '</span>');
+  }
+  else if (msg.type === 'vote_progress') {
+    doneAgents = d.done;
+    totalAgents = d.total;
+    var pct = totalAgents > 0 ? Math.round(doneAgents / totalAgents * 100) : 0;
+    progressEl.style.width = pct + '%';
+    progressText.textContent = '全民投票: ' + doneAgents + '/' + totalAgents;
+  }
+  else if (msg.type === 'winner') {
+    statusLine.textContent = '🏆 最终胜者: ' + d.name;
+    progressEl.style.width = '100%';
+    progressText.textContent = '完成！胜者: ' + d.name;
+    addFeed('<strong style="color:#ffd700">🏆 最终胜者: ' + d.name + '</strong>');
+  }
+};
+
+// Load history
+fetch('/api/results').then(function(r){return r.json()}).then(function(items) {
+  if (items.length === 0) { historyList.innerHTML = '<li class="empty">暂无历史</li>'; return; }
+  historyList.innerHTML = '';
+  items.slice(0, 10).forEach(function(item) {
+    var li = document.createElement('li');
+    li.innerHTML = '<a class="history-link" href="#" onclick="alert(\'' + item.topic + '\')">' +
+                   item.topic.substring(0, 20) + '</a>' +
+                   '<span class="count">' + item.winner + '</span>';
+    historyList.appendChild(li);
+  });
+});
+
+initChart();
+</script>
+</body>
+</html>

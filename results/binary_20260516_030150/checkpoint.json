@@ -1,0 +1,14 @@
+{
+  "session_id": "binary_20260516_030150",
+  "topic": "人类是否会被AI取代？",
+  "mode": "binary",
+  "vote_tally": {
+    "是": 150,
+    "否": 329
+  },
+  "elected_name": "陀思妥耶夫斯基",
+  "elected_stance": "是",
+  "total_agents": 479,
+  "started_at": "2026-05-16T03:02:20+08:00",
+  "completed_at": "2026-05-16T03:24:13+08:00"
+}

@@ -125,4 +125,4 @@ Python · SQLite · Flask（Web 端）· Anthropic Messages API（可配置任�
 
 ## License
 
-MIT
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)
